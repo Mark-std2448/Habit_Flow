@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Трекер привычек</string>
+    <string name="habit_hint">Введите новую привычку...</string>
+    <string name="add_button">Добавить</string>
+    <string name="clear_button">Очистить всё</string>
+    <string name="habit_list_title">Мои цели:</string>
+    <string name="empty_list">Пока целей нет. Начни сегодня!</string>
+</resources>
