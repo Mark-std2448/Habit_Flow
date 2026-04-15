@@ -24,8 +24,17 @@ public interface HabitDao {
     @Query("SELECT * FROM habits")
     List<Habit> getAllHabits();
 
+    @Query("DELETE FROM habits")
+    void deleteAllHabits();
+
+    @Query("UPDATE habits SET isArchived = :archive WHERE id = :habitId")
+    void updateArchiveStatus(int habitId, boolean archive);
+
     @Query("SELECT * FROM habits WHERE userId = :userId")
     List<Habit> getHabitsForUser(int userId);
+
+    @Query("DELETE FROM habits WHERE userId = :userId")
+    void deleteHabitsByUserId(int userId);
 
     @Insert
     void insertCompletion(HabitCompletion completion);
@@ -33,6 +42,15 @@ public interface HabitDao {
     @Query("SELECT * FROM habit_completions WHERE habitId = :habitId")
     List<HabitCompletion> getCompletionsForHabit(int habitId);
 
+    @Query("DELETE FROM habit_completions WHERE habitId = :habitId AND id = (SELECT MAX(id) FROM habit_completions WHERE habitId = :habitId)")
+    void deleteLastCompletionForHabit(int habitId);
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     void insertOrUpdateNote(HabitNote note);
+
+    @Query("SELECT noteText FROM habit_notes WHERE habitId = :habitId AND dayKey = :dayKey LIMIT 1")
+    String getNoteText(int habitId, String dayKey);
+
+    @Query("DELETE FROM habit_notes")
+    void deleteAllNotes();
 }
