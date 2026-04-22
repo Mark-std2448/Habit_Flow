@@ -6,12 +6,13 @@ import androidx.room.Room;
 import androidx.room.RoomDatabase;
 
 @Database(
-        entities = {Habit.class, HabitCompletion.class, HabitNote.class},
-        version = 1
+        entities = {Habit.class, HabitCompletion.class, HabitNote.class, User.class},
+        version = 3
 )
 public abstract class AppDatabase extends RoomDatabase {
 
     public abstract HabitDao habitDao();
+    public abstract UserDao userDao();
 
     private static AppDatabase instance;
 
