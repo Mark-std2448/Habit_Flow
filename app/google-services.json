@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "267342248775",
+    "project_id": "habitflow-ad11d",
+    "storage_bucket": "habitflow-ad11d.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:267342248775:android:fe5d01b3f5fb0cab3f2a62",
+        "android_client_info": {
+          "package_name": "com.example.habitflow"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC34DJp-240VH4myhrAM_JQq3qf2OKld90"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
