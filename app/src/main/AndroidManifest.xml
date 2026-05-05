@@ -40,5 +40,4 @@
         <receiver android:name="logic.AlarmReceiver" />
 
     </application>
-
 </manifest>
