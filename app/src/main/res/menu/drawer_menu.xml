@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <group android:id="@+id/main_group" android:checkableBehavior="single">
+        <item
+            android:id="@+id/nav_home"
+            android:icon="@android:drawable/ic_menu_myplaces"
+            android:title="Главный экран" />
+        <item
+            android:id="@+id/nav_archive"
+            android:icon="@android:drawable/ic_menu_save"
+            android:title="Архив привычек" />
+    </group>
+
+    <item android:title="Твои достижения">
+        <menu>
+            <item
+                android:id="@+id/nav_statistics"
+                android:icon="@android:drawable/ic_menu_gallery"
+                android:title="Статистика и анализ" />
+            <item
+                android:id="@+id/nav_achievements"
+                android:icon="@android:drawable/ic_menu_compass"
+                android:title="Награды и звания" />
+        </menu>
+    </item>
+
+    <item android:title="Инструменты">
+        <menu>
+            <item
+                android:id="@+id/nav_share"
+                android:icon="@android:drawable/ic_menu_share"
+                android:title="Поделиться успехом" />
+            <item
+                android:id="@+id/nav_clear_data"
+                android:icon="@android:drawable/ic_menu_delete"
+                android:title="Сброс и очистка базы" />
+        </menu>
+    </item>
+
+    <item
+        android:id="@+id/nav_logout"
+        android:icon="@android:drawable/ic_menu_close_clear_cancel"
+        android:title="Выйти из аккаунта" />
+
+</menu>
