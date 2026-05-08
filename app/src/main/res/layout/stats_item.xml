@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="horizontal"
+    android:gravity="center_vertical"
+    android:paddingVertical="10dp"
+    android:paddingHorizontal="16dp">
+
+    <TextView
+        android:id="@+id/textStatsDate"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:text="20 мая"
+        android:textColor="#1E293B"
+        android:textSize="16sp"
+        android:textStyle="bold"/>
+
+    <TextView
+        android:id="@+id/textStatsProgress"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="2 из 3"
+        android:textColor="#64748B"
+        android:textSize="14sp"
+        android:layout_marginEnd="16dp"/>
+
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardStatsStatus"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:cardCornerRadius="6dp"
+        app:cardElevation="0dp"
+        app:strokeWidth="0dp">
+
+        <TextView
+            android:id="@+id/textStatsStatusLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="ВЫПОЛНЕНО"
+            android:textSize="11sp"
+            android:textStyle="bold"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="4dp"/>
+    </com.google.android.material.card.MaterialCardView>
+</LinearLayout>
