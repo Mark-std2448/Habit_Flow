@@ -56,6 +56,24 @@ public class MainActivity extends AppCompatActivity {
         recyclerView.setAdapter(adapter);
 
         buttonOpenMenu.setOnClickListener(v -> drawerLayout.openDrawer(GravityCompat.START));
+        navigationView.setNavigationItemSelectedListener(item -> {
+            int id = item.getItemId();
+            drawerLayout.closeDrawer(GravityCompat.START);
+
+            if (id == R.id.nav_home) {
+                findViewById(R.id.recyclerViewHabits).setVisibility(View.VISIBLE);
+                findViewById(R.id.layoutFilters).setVisibility(View.VISIBLE);
+                findViewById(R.id.layoutStatistics).setVisibility(View.GONE);
+                ((TextView) findViewById(R.id.textTitle)).setText("HabitFlow");
+                navigationView.setCheckedItem(R.id.nav_home);
+
+            } else if (id == R.id.nav_logout) {
+                getSharedPreferences("HabitPrefs", MODE_PRIVATE).edit().remove("loggedUserId").apply();
+                startActivity(new Intent(this, LoginActivity.class));
+                finish();
+            }
+            return true;
+        });
     }
 
     public void saveAndRefresh() {
