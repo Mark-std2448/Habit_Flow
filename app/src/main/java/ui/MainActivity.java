@@ -296,6 +296,217 @@ public class MainActivity extends AppCompatActivity {
         builder.setNegativeButton("Отмена", null);
         builder.show();
     }
+
+    public void showOptionsDialog(int habitId, boolean isArchived) {
+        String archiveOptionText = isArchived ? "Вернуть из архива" : "В архив";
+        CharSequence[] options;
+
+        if (isArchived) {
+            options = new CharSequence[]{
+                    android.text.Html.fromHtml("<font color='#94A3B8'>Уменьшить (-1)</font>"),
+                    android.text.Html.fromHtml("<font color='#94A3B8'>Редактировать</font>"),
+                    "Статистика",
+                    archiveOptionText,
+                    android.text.Html.fromHtml("<font color='#EF4444'>Удалить навсегда</font>")
+            };
+        } else {
+            options = new CharSequence[]{
+                    "Уменьшить (-1)",
+                    "Редактировать",
+                    "Статистика",
+                    archiveOptionText,
+                    android.text.Html.fromHtml("<font color='#EF4444'>Удалить навсегда</font>")
+            };
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("Управление")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        if (isArchived) showArchiveWarning();
+                        else {
+                            manager.decrementHabit(habitId);
+                            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::saveAndRefresh, 50);
+                        }
+                    }
+                    else if (which == 1) {
+                        if (isArchived) showArchiveWarning();
+                        else showEditDialog(habitId);
+                    }
+                    else if (which == 2) showStats(habitId);
+                    else if (which == 3) {
+                        manager.archiveHabit(habitId, !isArchived);
+                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::saveAndRefresh, 100);
+                    }
+                    else if (which == 4) {
+                        new AlertDialog.Builder(this)
+                                .setTitle("Удаление")
+                                .setMessage("Удалить привычку и ВСЮ её статистику безвозвратно?")
+                                .setPositiveButton("Да", (d, w) -> {
+                                    manager.removeHabit(habitId);
+                                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::saveAndRefresh, 100);
+                                })
+                                .setNegativeButton("Нет", null).show();
+                    }
+                }).show();
+    }
+
+    private void showArchiveWarning() {
+        new AlertDialog.Builder(this)
+                .setTitle("Внимание")
+                .setMessage("Нельзя изменять заархивированную привычку. Сначала верните её из архива.")
+                .setPositiveButton("ОК", null).show();
+    }
+
+    private void showEditDialog(int habitId) {
+        HabitItem foundItem = null;
+        for (HabitItem h : manager.getHabits()) {
+            if (h.habit.id == habitId) {
+                foundItem = h;
+                break;
+            }
+        }
+        if (foundItem == null) return;
+
+        final HabitItem item = foundItem;
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Редактирование");
+
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(45, 20, 45, 20);
+
+        final EditText editName = new EditText(this);
+        editName.setText(item.habit.name);
+        editName.setHint("Название");
+        layout.addView(editName);
+
+        final EditText editTarget = new EditText(this);
+        editTarget.setText(String.valueOf(item.habit.targetCount));
+        editTarget.setInputType(InputType.TYPE_CLASS_NUMBER);
+        editTarget.setHint("Количество повторений в день");
+        layout.addView(editTarget);
+
+        final AutoCompleteTextView editCategory = new AutoCompleteTextView(this);
+        editCategory.setText(item.habit.category);
+        editCategory.setHint("Категория (выберите или введите новую)");
+
+        List<String> existingCategories = getExistingCategories();
+        ArrayAdapter<String> catAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_dropdown_item_1line, existingCategories);
+        editCategory.setAdapter(catAdapter);
+
+        editCategory.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) editCategory.showDropDown();
+        });
+        editCategory.setOnClickListener(v -> editCategory.showDropDown());
+        layout.addView(editCategory);
+
+        final EditText editEndDate = new EditText(this);
+        editEndDate.setText(item.habit.endDate);
+        editEndDate.setHint("Выбрать дату окончания");
+        editEndDate.setFocusable(false);
+        editEndDate.setClickable(true);
+
+        editEndDate.setOnClickListener(v -> {
+            Calendar c = Calendar.getInstance();
+            int year = c.get(Calendar.YEAR);
+            int month = c.get(Calendar.MONTH);
+            int day = c.get(Calendar.DAY_OF_MONTH);
+
+            android.app.DatePickerDialog datePickerDialog = new android.app.DatePickerDialog(this,
+                    (view, selectedYear, selectedMonth, selectedDay) -> {
+                        String formattedDate = String.format(Locale.getDefault(), "%02d.%02d.%04d",
+                                selectedDay, selectedMonth + 1, selectedYear);
+                        editEndDate.setText(formattedDate);
+                    }, year, month, day);
+            datePickerDialog.show();
+        });
+        layout.addView(editEndDate);
+
+        final CheckBox checkNotify = new CheckBox(this);
+        checkNotify.setText("Включить напоминание");
+        checkNotify.setPadding(0, 20, 0, 10);
+        checkNotify.setChecked(item.habit.hasNotification);
+        layout.addView(checkNotify);
+
+        final Button buttonTimePicker = new Button(this);
+        String currentNotificationTime = (item.habit.notificationTime != null && !item.habit.notificationTime.isEmpty())
+                ? item.habit.notificationTime : "12:00";
+        buttonTimePicker.setText("Время напоминания: " + currentNotificationTime);
+
+        buttonTimePicker.setVisibility(item.habit.hasNotification ? View.VISIBLE : View.GONE);
+        layout.addView(buttonTimePicker);
+
+        final String[] chosenTime = {currentNotificationTime};
+
+        checkNotify.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isChecked) {
+                buttonTimePicker.setVisibility(View.VISIBLE);
+            } else {
+                buttonTimePicker.setVisibility(View.GONE);
+            }
+        });
+
+        buttonTimePicker.setOnClickListener(v -> {
+            int hour = 12;
+            int minute = 0;
+
+            if (!chosenTime[0].isEmpty() && chosenTime[0].contains(":")) {
+                String[] parts = chosenTime[0].split(":");
+                try {
+                    hour = Integer.parseInt(parts[0]);
+                    minute = Integer.parseInt(parts[1]);
+                } catch (NumberFormatException ignored) {}
+            }
+
+            new android.app.TimePickerDialog(this, (view, hourOfDay, minuteOfHour) -> {
+                chosenTime[0] = String.format(Locale.getDefault(), "%02d:%02d", hourOfDay, minuteOfHour);
+                buttonTimePicker.setText("Время напоминания: " + chosenTime[0]);
+            }, hour, minute, true).show();
+        });
+
+        builder.setView(layout);
+
+        builder.setPositiveButton("Сохранить", (dialog, which) -> {
+            String newName = editName.getText().toString().trim();
+            String newTargetStr = editTarget.getText().toString().trim();
+            String newCategory = editCategory.getText().toString().trim();
+            String newEndDate = editEndDate.getText().toString().trim();
+            int newTarget = 1;
+
+            if (!newTargetStr.isEmpty()) {
+                try {
+                    newTarget = Integer.parseInt(newTargetStr);
+                } catch (NumberFormatException ignored) {}
+            }
+
+            item.habit.name = newName;
+            item.habit.targetCount = newTarget;
+            item.habit.category = newCategory;
+            item.habit.endDate = newEndDate;
+            item.habit.hasNotification = checkNotify.isChecked();
+            item.habit.notificationTime = item.habit.hasNotification ? chosenTime[0] : "";
+
+            cancelHabitAlarm(habitId);
+
+            if (item.habit.hasNotification) {
+                scheduleHabitAlarm(item.habit);
+            }
+
+            manager.renameHabit(habitId, newName, newTarget, newCategory, newEndDate);
+
+            new Thread(() -> {
+                AppDatabase.getInstance(MainActivity.this).habitDao().updateHabit(item.habit);
+            }).start();
+
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::saveAndRefresh, 100);
+        });
+
+        builder.setNegativeButton("Отмена", null);
+        builder.show();
+    }
     public void saveAndRefresh() {
         // Заглушка
     }
