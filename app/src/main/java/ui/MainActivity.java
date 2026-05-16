@@ -1,9 +1,12 @@
 package ui;
 
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Bundle;
 import android.text.InputType;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.*;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -13,12 +16,12 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.habitflow.R;
+import com.google.android.material.card.MaterialCardView;
 import com.google.android.material.navigation.NavigationView;
 
-import java.util.ArrayList;
-import java.util.Calendar;
-import java.util.List;
-import java.util.Locale;
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.util.*;
 
 import data.AppDatabase;
 import data.Habit;
@@ -506,6 +509,208 @@ public class MainActivity extends AppCompatActivity {
 
         builder.setNegativeButton("Отмена", null);
         builder.show();
+    }
+
+    private void showStats(int habitId) {
+        HabitItem item = null;
+        for (HabitItem h : manager.getHabits()) {
+            if (h.habit.id == habitId) { item = h; break; }
+        }
+        if (item == null) return;
+
+        ScrollView scrollView = new ScrollView(this);
+        LinearLayout listLayout = new LinearLayout(this);
+        listLayout.setOrientation(LinearLayout.VERTICAL);
+        listLayout.setPadding(0, 16, 0, 16);
+        scrollView.addView(listLayout);
+
+        TextView streakHeaderView = new TextView(this);
+        streakHeaderView.setText("ТЕКУЩАЯ СЕРИЯ: " + item.getStreak() + " ДН.\nМАКСИМАЛЬНАЯ СЕРИЯ: " + item.getMaxStreak() + " ДН.");
+        streakHeaderView.setTextSize(13);
+        streakHeaderView.setLineSpacing(4f, 1f);
+        streakHeaderView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        streakHeaderView.setTextColor(Color.parseColor("#1E293B"));
+        streakHeaderView.setPadding(45, 16, 45, 12);
+        listLayout.addView(streakHeaderView);
+
+        TextView graphHeader = new TextView(this);
+        graphHeader.setText("КАРТА АКТИВНОСТИ ЗА 4 НЕДЕЛИ:");
+        graphHeader.setTextSize(11);
+        graphHeader.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        graphHeader.setTextColor(Color.parseColor("#64748B"));
+        graphHeader.setPadding(45, 8, 45, 8);
+        listLayout.addView(graphHeader);
+
+        HorizontalScrollView graphScroll = new HorizontalScrollView(this);
+        graphScroll.setPadding(45, 0, 45, 16);
+        graphScroll.setHorizontalScrollBarEnabled(false);
+
+        android.widget.GridLayout activityGrid = new android.widget.GridLayout(this);
+        activityGrid.setRowCount(4);
+        activityGrid.setColumnCount(7);
+        graphScroll.addView(activityGrid);
+        listLayout.addView(graphScroll);
+
+        Map<String, Integer> gridCounts = new java.util.HashMap<>();
+        SimpleDateFormat dayFormat = new SimpleDateFormat("dd.MM.yyyy", Locale.getDefault());
+        Calendar cal = Calendar.getInstance();
+        for (Long time : item.completionDates) {
+            cal.setTimeInMillis(time);
+            String dayKey = dayFormat.format(cal.getTime());
+            gridCounts.put(dayKey, gridCounts.getOrDefault(dayKey, 0) + 1);
+        }
+
+        Calendar minCal = Calendar.getInstance();
+        if (!item.completionDates.isEmpty()) {
+            long minTime = java.util.Collections.min(item.completionDates);
+            minCal.setTimeInMillis(minTime);
+            minCal.set(Calendar.HOUR_OF_DAY, 0);
+            minCal.set(Calendar.MINUTE, 0);
+            minCal.set(Calendar.SECOND, 0);
+            minCal.set(Calendar.MILLISECOND, 0);
+        }
+
+        float density = getResources().getDisplayMetrics().density;
+        int sizePx = (int) (16 * density);
+        int marginPx = (int) (2 * density);
+        int radiusPx = (int) (3 * density);
+
+        for (int i = -27; i <= 0; i++) {
+            Calendar tempCal = HabitManager.getMockCalendar();
+            tempCal.add(Calendar.DAY_OF_YEAR, i);
+            String dayKey = dayFormat.format(tempCal.getTime());
+            int count = gridCounts.getOrDefault(dayKey, 0);
+
+            Calendar compareCal = (Calendar) tempCal.clone();
+            compareCal.set(Calendar.HOUR_OF_DAY, 0);
+            compareCal.set(Calendar.MINUTE, 0);
+            compareCal.set(Calendar.SECOND, 0);
+            compareCal.set(Calendar.MILLISECOND, 0);
+            boolean isBeforeStart = !item.completionDates.isEmpty() && compareCal.before(minCal);
+
+            com.google.android.material.card.MaterialCardView dayCard = new com.google.android.material.card.MaterialCardView(this);
+            android.widget.GridLayout.LayoutParams params = new android.widget.GridLayout.LayoutParams();
+            params.width = sizePx;
+            params.height = sizePx;
+            params.setMargins(marginPx, marginPx, marginPx, marginPx);
+            dayCard.setLayoutParams(params);
+            dayCard.setRadius(radiusPx);
+            dayCard.setCardElevation(0f);
+            dayCard.setStrokeWidth(0);
+
+            if (count >= item.habit.targetCount) {
+                dayCard.setCardBackgroundColor(Color.parseColor("#22C55E"));
+            } else {
+                if (i == 0 && count == 0) {
+                    dayCard.setCardBackgroundColor(Color.parseColor("#F1F5F9"));
+                    dayCard.setStrokeColor(Color.parseColor("#3B82F6"));
+                    dayCard.setStrokeWidth((int)(1.5f * density));
+                } else if (isBeforeStart || item.completionDates.isEmpty()) {
+                    dayCard.setCardBackgroundColor(Color.parseColor("#E2E8F0"));
+                } else {
+                    dayCard.setCardBackgroundColor(Color.parseColor("#EF4444"));
+                }
+            }
+
+            final String tooltip = dayKey + ": " + count + " из " + item.habit.targetCount;
+            dayCard.setOnClickListener(v ->
+                    android.widget.Toast.makeText(MainActivity.this, tooltip, android.widget.Toast.LENGTH_SHORT).show()
+            );
+
+            activityGrid.addView(dayCard);
+        }
+
+        View divider = new View(this);
+        LinearLayout.LayoutParams divParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 2);
+        divParams.setMargins(45, 8, 45, 16);
+        divider.setLayoutParams(divParams);
+        divider.setBackgroundColor(Color.parseColor("#E2E8F0"));
+        listLayout.addView(divider);
+
+        SimpleDateFormat displayFormat = new SimpleDateFormat("dd MMMM (EEEE)", Locale.getDefault());
+
+        Map<String, Integer> dayCounts = new LinkedHashMap<>();
+        for (Long time : item.completionDates) {
+            cal.setTimeInMillis(time);
+            String dayKey = dayFormat.format(cal.getTime());
+            dayCounts.put(dayKey, dayCounts.getOrDefault(dayKey, 0) + 1);
+        }
+
+        for (int i = -30; i <= 2; i++) {
+            Calendar tempCal = HabitManager.getMockCalendar();
+            tempCal.add(Calendar.DAY_OF_YEAR, i);
+            String dayKey = dayFormat.format(tempCal.getTime());
+
+            String noteCheck = manager.getNoteForDay(item.habit.id, dayKey);
+            if (!noteCheck.isEmpty() && !dayCounts.containsKey(dayKey)) {
+                dayCounts.put(dayKey, 0);
+            }
+        }
+
+        if (dayCounts.isEmpty()) {
+            TextView emptyText = new TextView(this);
+            emptyText.setText("История активности пуста.");
+            emptyText.setPadding(45, 30, 45, 30);
+            emptyText.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+            emptyText.setTextColor(Color.parseColor("#64748B"));
+            listLayout.addView(emptyText);
+        } else {
+            LayoutInflater inflater = LayoutInflater.from(this);
+
+            List<String> sortedDays = new ArrayList<>(dayCounts.keySet());
+            Collections.sort(sortedDays, (d1, d2) -> {
+                try {
+                    return dayFormat.parse(d2).compareTo(dayFormat.parse(d1));
+                } catch (ParseException e) { return 0; }
+            });
+
+            for (String dateStr : sortedDays) {
+                View itemView = inflater.inflate(R.layout.stats_item, listLayout, false);
+                TextView textDate = itemView.findViewById(R.id.textStatsDate);
+                TextView textProgress = itemView.findViewById(R.id.textStatsProgress);
+                MaterialCardView cardStatus = itemView.findViewById(R.id.cardStatsStatus);
+                TextView textStatusLabel = itemView.findViewById(R.id.textStatsStatusLabel);
+
+                int count = dayCounts.get(dateStr);
+
+                try {
+                    Date date = dayFormat.parse(dateStr);
+                    if (date != null) textDate.setText(displayFormat.format(date));
+                } catch (ParseException e) { textDate.setText(dateStr); }
+
+                textProgress.setText(count + " из " + item.habit.targetCount);
+
+                if (count >= item.habit.targetCount) {
+                    cardStatus.setCardBackgroundColor(Color.parseColor("#DCFCE7"));
+                    textStatusLabel.setText("ВЫПОЛНЕНО");
+                    textStatusLabel.setTextColor(Color.parseColor("#15803D"));
+                } else {
+                    cardStatus.setCardBackgroundColor(Color.parseColor("#FEE2E2"));
+                    textStatusLabel.setText("НЕ В НОРМЕ");
+                    textStatusLabel.setTextColor(Color.parseColor("#B91C1C"));
+                }
+
+                String dayNote = manager.getNoteForDay(item.habit.id, dateStr);
+                if (!dayNote.isEmpty()) {
+                    TextView textNoteView = new TextView(this);
+                    textNoteView.setText("ЗАМЕТКА: " + dayNote);
+                    textNoteView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+                    textNoteView.setTextColor(Color.parseColor("#475569"));
+                    textNoteView.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
+                    textNoteView.setPadding(45, 0, 45, 24);
+
+                    listLayout.addView(itemView);
+                    listLayout.addView(textNoteView);
+                } else {
+                    listLayout.addView(itemView);
+                }
+            }
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle("Статистика: " + item.habit.name.toUpperCase())
+                .setView(scrollView)
+                .setPositiveButton("Закрыть", null).show();
     }
     public void saveAndRefresh() {
         // Заглушка
