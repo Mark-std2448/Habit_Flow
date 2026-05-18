@@ -23,6 +23,7 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
+import com.google.android.material.progressindicator.LinearProgressIndicator;
 import data.AppDatabase;
 import data.Habit;
 import logic.HabitItem;
@@ -711,6 +712,126 @@ public class MainActivity extends AppCompatActivity {
                 .setTitle("Статистика: " + item.habit.name.toUpperCase())
                 .setView(scrollView)
                 .setPositiveButton("Закрыть", null).show();
+    }
+
+    private void showAchievementsDialog() {
+        List<Achievement> achievements = new ArrayList<>();
+        int maxStreak = 0;
+        int totalCompletions = 0;
+        int studyCategoryCompletions = 0;
+
+        for (HabitItem item : manager.getHabits()) {
+            int streak = item.getStreak();
+            if (streak > maxStreak) maxStreak = streak;
+
+            totalCompletions += item.completionDates.size();
+
+            if (item.habit.category != null && item.habit.category.equalsIgnoreCase("Учеба")) {
+                studyCategoryCompletions += item.completionDates.size();
+            }
+        }
+
+        achievements.add(new Achievement("Первые шаги", "Выполнить любое действие 5 раз", totalCompletions, 5));
+        achievements.add(new Achievement("Опытный боец", "Выполнить любые действия 50 раз", totalCompletions, 50));
+        achievements.add(new Achievement("Дисциплина", "Удерживать серию выполнения в 3 дня", maxStreak, 3));
+        achievements.add(new Achievement("Железная воля", "Удерживать серию выполнения в 7 дней", maxStreak, 7));
+        achievements.add(new Achievement("Гранит науки", "Выполнить привычки из категории 'Учеба' 15 раз", studyCategoryCompletions, 15));
+
+        ScrollView scrollView = new ScrollView(this);
+        LinearLayout rootLayout = new LinearLayout(this);
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+        rootLayout.setPadding(30, 20, 30, 20);
+        scrollView.addView(rootLayout);
+
+        for (Achievement ach : achievements) {
+            MaterialCardView card = new MaterialCardView(this);
+            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cardParams.setMargins(0, 0, 0, 16);
+            card.setLayoutParams(cardParams);
+            card.setRadius(16f);
+            card.setStrokeWidth(2);
+
+            LinearLayout mainRow = new LinearLayout(this);
+            mainRow.setOrientation(LinearLayout.HORIZONTAL);
+            mainRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            mainRow.setPadding(24, 20, 24, 20);
+
+            ImageView starIcon = new ImageView(this);
+            int iconSize = (int) (32 * getResources().getDisplayMetrics().density);
+            LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(iconSize, iconSize);
+            iconParams.setMargins(0, 0, 24, 0);
+            starIcon.setLayoutParams(iconParams);
+
+            LinearLayout textLayout = new LinearLayout(this);
+            textLayout.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            textLayout.setLayoutParams(textParams);
+
+            TextView titleTxt = new TextView(this);
+            titleTxt.setText(ach.title.toUpperCase());
+            titleTxt.setTextSize(14);
+            titleTxt.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+
+            TextView descTxt = new TextView(this);
+            descTxt.setText(ach.desc);
+            descTxt.setTextSize(11);
+            descTxt.setPadding(0, 4, 0, 12);
+            descTxt.setTextColor(Color.parseColor("#64748B"));
+
+            LinearProgressIndicator progressIndicator = new LinearProgressIndicator(this);
+            progressIndicator.setMax(ach.maxTarget);
+            progressIndicator.setProgress(ach.currentProgress);
+
+            TextView progressTxt = new TextView(this);
+            progressTxt.setText("Прогресс: " + ach.currentProgress + " / " + ach.maxTarget);
+            progressTxt.setTextSize(10);
+            progressTxt.setPadding(0, 6, 0, 0);
+
+            if (ach.currentProgress >= ach.maxTarget) {
+                starIcon.setImageResource(R.drawable.ic_star);
+
+                card.setCardBackgroundColor(Color.parseColor("#DCFCE7"));
+                card.setStrokeColor(Color.parseColor("#22C55E"));
+                titleTxt.setTextColor(Color.parseColor("#15803D"));
+                progressIndicator.setIndicatorColor(Color.parseColor("#22C55E"));
+                progressTxt.setTextColor(Color.parseColor("#166534"));
+                progressTxt.setText("ДОСТИГНУТО!");
+            } else {
+                starIcon.setImageResource(R.drawable.ic_star_border);
+
+                card.setCardBackgroundColor(Color.parseColor("#F8FAFC"));
+                card.setStrokeColor(Color.parseColor("#E2E8F0"));
+                titleTxt.setTextColor(Color.parseColor("#1E293B"));
+                progressIndicator.setIndicatorColor(Color.parseColor("#3B82F6"));
+                progressTxt.setTextColor(Color.parseColor("#64748B"));
+            }
+
+            textLayout.addView(titleTxt);
+            textLayout.addView(descTxt);
+            textLayout.addView(progressIndicator);
+            textLayout.addView(progressTxt);
+
+            mainRow.addView(starIcon);
+            mainRow.addView(textLayout);
+
+            card.addView(mainRow);
+            rootLayout.addView(card);
+        }
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("НАГРАДЫ И ДОСТИЖЕНИЯ")
+                .setView(scrollView)
+                .setPositiveButton("Отлично", null)
+                .create();
+
+        dialog.setOnDismissListener(d -> {
+            if (!isShowingArchive) {
+                navigationView.setCheckedItem(R.id.nav_home);
+            }
+        });
+
+        dialog.show();
     }
     public void saveAndRefresh() {
         // Заглушка
