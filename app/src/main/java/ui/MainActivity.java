@@ -1098,12 +1098,12 @@ public class MainActivity extends AppCompatActivity {
 
         if (pieChart == null || layoutLegend == null) return;
 
-        layoutLegend.removeAllViews(); // Очищаем старую легенду
+        layoutLegend.removeAllViews();
 
         Map<String, Integer> categoryMap = new HashMap<>();
 
         if (manager != null && manager.getHabits() != null) {
-            for (HabitItem item : manager.getHabits()) { // ИСПРАВЛЕНО
+            for (HabitItem item : manager.getHabits()) {
                 if (item.habit != null && !item.habit.isArchived) {
                     String category = item.habit.category;
                     if (category == null || category.trim().isEmpty()) {
@@ -1143,6 +1143,53 @@ public class MainActivity extends AppCompatActivity {
             layoutLegend.addView(row);
             colorIndex++;
         }
+    }
+
+    private void updateHeaderProgress() {
+        View headerView = navigationView.getHeaderView(0);
+        TextView progressText = headerView.findViewById(R.id.headerProgressText);
+        ProgressBar progressBar = headerView.findViewById(R.id.headerProgressBar);
+
+        List<HabitItem> allHabits = manager.getHabits();
+        if (allHabits.isEmpty()) {
+            progressText.setText("Нет активных привычек");
+            progressBar.setProgress(0);
+            return;
+        }
+
+        int completed = 0;
+        for (HabitItem item : allHabits) {
+            if (item.isCompletedToday()) {
+                completed++;
+            }
+        }
+
+        int percent = (int) (((float) completed / allHabits.size()) * 100);
+        progressText.setText(completed + " из " + allHabits.size() + " выполнено (" + percent + "%)");
+        progressBar.setProgress(percent);
+    }
+
+    private void shareMySuccess() {
+        List<HabitItem> habits = manager.getHabits();
+        if (habits.isEmpty()) {
+            Toast.makeText(this, "Сначала добавьте хотя бы одну привычку!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        HabitItem item = habits.get(0);
+        int streak = item.getStreak();
+
+        String messageText = "Мой успех в приложении HabitFlow!\n" +
+                "Я удерживаю серию выполнения уже " + streak + " дн. в привычке \"" + item.habit.name.toUpperCase() + "\".\n" +
+                "Дисциплина решает! Присоединяйся к трекингу привычек.";
+
+        Intent sendIntent = new Intent();
+        sendIntent.setAction(Intent.ACTION_SEND);
+        sendIntent.putExtra(Intent.EXTRA_TEXT, messageText);
+        sendIntent.setType("text/plain");
+
+        Intent shareIntent = Intent.createChooser(sendIntent, "Поделиться успехом через");
+        startActivity(shareIntent);
     }
     public void saveAndRefresh() {
         // Заглушка
