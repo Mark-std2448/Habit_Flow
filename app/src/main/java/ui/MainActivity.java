@@ -1091,6 +1091,59 @@ public class MainActivity extends AppCompatActivity {
         scrollView.addView(gridLayout);
         return scrollView;
     }
+
+    private void updateCategoryChart() {
+        CategoryPieChartView pieChart = findViewById(R.id.categoryPieChart);
+        LinearLayout layoutLegend = findViewById(R.id.layoutChartLegend);
+
+        if (pieChart == null || layoutLegend == null) return;
+
+        layoutLegend.removeAllViews(); // Очищаем старую легенду
+
+        Map<String, Integer> categoryMap = new HashMap<>();
+
+        if (manager != null && manager.getHabits() != null) {
+            for (HabitItem item : manager.getHabits()) { // ИСПРАВЛЕНО
+                if (item.habit != null && !item.habit.isArchived) {
+                    String category = item.habit.category;
+                    if (category == null || category.trim().isEmpty()) {
+                        category = "Общее";
+                    }
+
+                    int count = categoryMap.containsKey(category) ? categoryMap.get(category) : 0;
+                    categoryMap.put(category, count + 1);
+                }
+            }
+        }
+
+        pieChart.setData(categoryMap);
+
+        final String[] hexColors = {"#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6", "#06B6D4"};
+        int colorIndex = 0;
+
+        for (Map.Entry<String, Integer> entry : categoryMap.entrySet()) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(0, 4, 0, 4);
+
+            View colorMarker = new View(this);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(24, 24);
+            params.setMargins(0, 0, 16, 0);
+            colorMarker.setLayoutParams(params);
+            colorMarker.setBackgroundColor(Color.parseColor(hexColors[colorIndex % hexColors.length]));
+            row.addView(colorMarker);
+
+            TextView textLegend = new TextView(this);
+            textLegend.setText(entry.getKey() + ": " + entry.getValue());
+            textLegend.setTextColor(Color.parseColor("#475569"));
+            textLegend.setTextSize(14f);
+            row.addView(textLegend);
+
+            layoutLegend.addView(row);
+            colorIndex++;
+        }
+    }
     public void saveAndRefresh() {
         // Заглушка
     }
