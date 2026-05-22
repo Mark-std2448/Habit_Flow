@@ -1270,7 +1270,75 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private List<String> getExistingCategories() {
+        List<String> categories = new ArrayList<>();
+        if (manager != null && manager.getHabits() != null) {
+            for (HabitItem item : manager.getHabits()) { // ИСПРАВЛЕНО
+                if (item.habit != null && item.habit.category != null) {
+                    String cat = item.habit.category.trim();
+                    if (!cat.isEmpty() && !categories.contains(cat)) {
+                        categories.add(cat);
+                    }
+                }
+            }
+        }
+        // Если в базе совсем пусто, подкинем дефолтные варианты для удобства
+        if (categories.isEmpty()) {
+            categories.add("Спорт");
+            categories.add("Учеба");
+            categories.add("Здоровье");
+            categories.add("Общее");
+        }
+        return categories;
+    }
+
+    private List<String> getExistingCategories() {
+        List<String> categories = new ArrayList<>();
+        if (manager != null && manager.getHabits() != null) {
+            for (HabitItem item : manager.getHabits()) { // ИСПРАВЛЕНО
+                if (item.habit != null && item.habit.category != null) {
+                    String cat = item.habit.category.trim();
+                    if (!cat.isEmpty() && !categories.contains(cat)) {
+                        categories.add(cat);
+                    }
+                }
+            }
+        }
+        // Если в базе совсем пусто, подкинем дефолтные варианты для удобства
+        if (categories.isEmpty()) {
+            categories.add("Спорт");
+            categories.add("Учеба");
+            categories.add("Здоровье");
+            categories.add("Общее");
+        }
+        return categories;
+    }
+
+    public void logout() {
+        getSharedPreferences("HabitPrefs", MODE_PRIVATE).edit().clear().apply();
+        Intent intent = new Intent(this, LoginActivity.class);
+        // Очищаем стек, чтобы нельзя было вернуться назад кнопкой "Назад"
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(intent);
+        finish();
+    }
+
+    private static class Achievement {
+        String title;
+        String desc;
+        int currentProgress;
+        int maxTarget;
+
+        Achievement(String title, String desc, int currentProgress, int maxTarget) {
+            this.title = title;
+            this.desc = desc;
+            this.currentProgress = currentProgress;
+            this.maxTarget = maxTarget;
+        }
+    }
+
+
     public void saveAndRefresh() {
-        // Заглушка
+        updateFilterAndSort();
     }
 }
