@@ -7,7 +7,10 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -44,33 +47,51 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        new AlarmReceiver().onReceive(this, new Intent());
         super.onCreate(savedInstanceState);
-
         int userId = getSharedPreferences("HabitPrefs", MODE_PRIVATE).getInt("loggedUserId", -1);
         if (userId == -1) {
             startActivity(new Intent(this, LoginActivity.class));
             finish();
             return;
         }
-
         setContentView(R.layout.activity_main);
 
         manager = new HabitManager();
         manager.init(this);
+
         manager.setCurrentUserId(userId);
 
         filteredList = new ArrayList<>();
 
         drawerLayout = findViewById(R.id.drawer_layout);
+        buttonOpenMenu = findViewById(R.id.buttonOpenMenu);
         navigationView = findViewById(R.id.nav_view);
-        ImageButton buttonOpenMenu = findViewById(R.id.buttonOpenMenu);
 
+        updateHeaderProgress();
+
+        categoryChipsLayout = findViewById(R.id.categoryChipsLayout);
+        EditText searchInput = findViewById(R.id.searchEditText);
         RecyclerView recyclerView = findViewById(R.id.recyclerViewHabits);
-        recyclerView.setLayoutManager(new LinearLayoutManager(this));
-        adapter = new HabitAdapter(this, manager, filteredList);
-        recyclerView.setAdapter(adapter);
+        addBtn = findViewById(R.id.buttonAdd);
+        Button clearBtn = findViewById(R.id.buttonClear);
+        Button sortNameBtn = findViewById(R.id.buttonSortName);
+        Button sortStreakBtn = findViewById(R.id.buttonSortStreak);
+        Button debugTimeBtn = findViewById(R.id.buttonDebugTime);
 
-        buttonOpenMenu.setOnClickListener(v -> drawerLayout.openDrawer(GravityCompat.START));
+        updateFilterAndSort();
+
+        recyclerView.setLayoutManager(new LinearLayoutManager(this));
+        adapter = new HabitAdapter(this, manager, filteredList);        recyclerView.setAdapter(adapter);
+
+        scheduleDailyNotification();
+
+        buttonOpenMenu.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            updateHeaderProgress();
+            drawerLayout.openDrawer(GravityCompat.START);
+        });
+
         navigationView.setNavigationItemSelectedListener(item -> {
             int id = item.getItemId();
             drawerLayout.closeDrawer(GravityCompat.START);
@@ -78,17 +99,176 @@ public class MainActivity extends AppCompatActivity {
             if (id == R.id.nav_home) {
                 findViewById(R.id.recyclerViewHabits).setVisibility(View.VISIBLE);
                 findViewById(R.id.layoutFilters).setVisibility(View.VISIBLE);
+                if (findViewById(R.id.scrollViewCategories) != null) {
+                    findViewById(R.id.scrollViewCategories).setVisibility(View.VISIBLE);
+                } else if (categoryChipsLayout != null && categoryChipsLayout.getParent() instanceof View) {
+                    ((View) categoryChipsLayout.getParent()).setVisibility(View.VISIBLE);
+                }
                 findViewById(R.id.layoutStatistics).setVisibility(View.GONE);
                 ((TextView) findViewById(R.id.textTitle)).setText("HabitFlow");
+
+                isShowingArchive = false;
+                addBtn.setVisibility(View.VISIBLE);
                 navigationView.setCheckedItem(R.id.nav_home);
+                updateFilterAndSort();
+
+            } else if (id == R.id.nav_achievements) {
+                showAchievementsDialog();
+
+            } else if (id == R.id.nav_archive) {
+                findViewById(R.id.layoutStatistics).setVisibility(View.GONE);
+                findViewById(R.id.recyclerViewHabits).setVisibility(View.VISIBLE);
+                findViewById(R.id.layoutFilters).setVisibility(View.VISIBLE);
+                if (findViewById(R.id.scrollViewCategories) != null) {
+                    findViewById(R.id.scrollViewCategories).setVisibility(View.VISIBLE);
+                } else if (categoryChipsLayout != null && categoryChipsLayout.getParent() instanceof View) {
+                    ((View) categoryChipsLayout.getParent()).setVisibility(View.VISIBLE);
+                }
+                ((TextView) findViewById(R.id.textTitle)).setText("Архив");
+
+                isShowingArchive = true;
+                addBtn.setVisibility(View.GONE);
+                navigationView.setCheckedItem(R.id.nav_archive);
+                updateFilterAndSort();
+
+            } else if (id == R.id.nav_statistics) {
+                findViewById(R.id.recyclerViewHabits).setVisibility(View.GONE);
+                findViewById(R.id.layoutFilters).setVisibility(View.GONE);
+                if (findViewById(R.id.scrollViewCategories) != null) {
+                    findViewById(R.id.scrollViewCategories).setVisibility(View.GONE);
+                } else if (categoryChipsLayout != null && categoryChipsLayout.getParent() instanceof View) {
+                    ((View) categoryChipsLayout.getParent()).setVisibility(View.GONE);
+                }
+
+                findViewById(R.id.layoutStatistics).setVisibility(View.VISIBLE);
+                ((TextView) findViewById(R.id.textTitle)).setText("Статистика");
+                addBtn.setVisibility(View.GONE);
+                navigationView.setCheckedItem(R.id.nav_statistics);
+                updateCategoryChart();
+                showHabitSelectionForStats();
+
+            } else if (id == R.id.nav_share) {
+                shareMySuccess();
+
+            } else if (id == R.id.nav_clear_data) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Очистка")
+                        .setMessage("Удалить все данные?")
+                        .setPositiveButton("Да", (d, w) -> {
+                            AppDatabase db = AppDatabase.getInstance(MainActivity.this);
+                            int currentUserId = getSharedPreferences("HabitPrefs", MODE_PRIVATE).getInt("loggedUserId", -1);
+
+                            if (currentUserId != -1) {
+                                db.habitDao().deleteHabitsByUserId(currentUserId);
+                                db.habitDao().deleteAllNotes();
+                            }
+
+                            updateFilterAndSort();
+                            updateHeaderProgress();
+                            if (findViewById(R.id.layoutStatistics).getVisibility() == View.VISIBLE) {
+                                updateCategoryChart();
+                            }
+                            Toast.makeText(MainActivity.this, "БД успешно очищена!", Toast.LENGTH_SHORT).show();
+                        })
+                        .setNegativeButton("Нет", null).show();
 
             } else if (id == R.id.nav_logout) {
-                getSharedPreferences("HabitPrefs", MODE_PRIVATE).edit().remove("loggedUserId").apply();
+                getSharedPreferences("HabitPrefs", MODE_PRIVATE).edit()
+                        .remove("loggedUserId")
+                        .apply();
                 startActivity(new Intent(this, LoginActivity.class));
                 finish();
             }
+
             return true;
         });
+
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                currentSearchQuery = s.toString();
+                updateFilterAndSort();
+            }
+            @Override
+            public void afterTextChanged(Editable s) {}
+        });
+
+        sortNameBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            isSortByName = !isSortByName;
+            if (isSortByName) isSortByStreak = false;
+            updateFilterAndSort();
+        });
+
+        sortStreakBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            isSortByStreak = !isSortByStreak;
+            if (isSortByStreak) isSortByName = false;
+            updateFilterAndSort();
+        });
+
+        addBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            showAddHabitDialog();
+        });
+
+        debugTimeBtn.setText("День +" + HabitManager.timeOffsetDays);
+        debugTimeBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            HabitManager.timeOffsetDays++;
+            debugTimeBtn.setText("День +" + HabitManager.timeOffsetDays);
+            updateFilterAndSort();
+            updateHeaderProgress();
+
+            if (findViewById(R.id.layoutStatistics).getVisibility() == View.VISIBLE) {
+                updateCategoryChart();
+            }
+        });
+
+        debugTimeBtn.setOnLongClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            HabitManager.timeOffsetDays = 0;
+            debugTimeBtn.setText("День +0");
+            updateFilterAndSort();
+            updateHeaderProgress();
+
+            if (findViewById(R.id.layoutStatistics).getVisibility() == View.VISIBLE) {
+                updateCategoryChart();
+            }
+            return true;
+        });
+
+        clearBtn.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            new AlertDialog.Builder(this)
+                    .setTitle("Очистка")
+                    .setMessage("Удалить все данные?")
+                    .setPositiveButton("Да", (d, w) -> {
+
+                        manager.clear();
+
+                        updateFilterAndSort();
+                        updateHeaderProgress();
+                        if (findViewById(R.id.layoutStatistics).getVisibility() == View.VISIBLE) {
+                            updateCategoryChart();
+                        }
+                        Toast.makeText(MainActivity.this, "Данные успешно удалены", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("Нет", null).show();
+        });
+
+        navigationView.setCheckedItem(R.id.nav_home);
+
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            if (androidx.core.content.ContextCompat.checkSelfPermission(this,
+                    android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+
+                androidx.core.app.ActivityCompat.requestPermissions(this,
+                        new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 101);
+            }
+        }
     }
 
     private void refreshCategoryChips() {
@@ -1273,7 +1453,7 @@ public class MainActivity extends AppCompatActivity {
     private List<String> getExistingCategories() {
         List<String> categories = new ArrayList<>();
         if (manager != null && manager.getHabits() != null) {
-            for (HabitItem item : manager.getHabits()) { // ИСПРАВЛЕНО
+            for (HabitItem item : manager.getHabits()) {
                 if (item.habit != null && item.habit.category != null) {
                     String cat = item.habit.category.trim();
                     if (!cat.isEmpty() && !categories.contains(cat)) {
@@ -1282,7 +1462,6 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         }
-        // Если в базе совсем пусто, подкинем дефолтные варианты для удобства
         if (categories.isEmpty()) {
             categories.add("Спорт");
             categories.add("Учеба");
@@ -1295,7 +1474,7 @@ public class MainActivity extends AppCompatActivity {
     private List<String> getExistingCategories() {
         List<String> categories = new ArrayList<>();
         if (manager != null && manager.getHabits() != null) {
-            for (HabitItem item : manager.getHabits()) { // ИСПРАВЛЕНО
+            for (HabitItem item : manager.getHabits()) {
                 if (item.habit != null && item.habit.category != null) {
                     String cat = item.habit.category.trim();
                     if (!cat.isEmpty() && !categories.contains(cat)) {
@@ -1304,7 +1483,6 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
         }
-        // Если в базе совсем пусто, подкинем дефолтные варианты для удобства
         if (categories.isEmpty()) {
             categories.add("Спорт");
             categories.add("Учеба");
@@ -1317,7 +1495,6 @@ public class MainActivity extends AppCompatActivity {
     public void logout() {
         getSharedPreferences("HabitPrefs", MODE_PRIVATE).edit().clear().apply();
         Intent intent = new Intent(this, LoginActivity.class);
-        // Очищаем стек, чтобы нельзя было вернуться назад кнопкой "Назад"
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);
         finish();
