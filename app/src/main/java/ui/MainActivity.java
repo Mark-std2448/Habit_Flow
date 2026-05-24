@@ -1,5 +1,8 @@
 package ui;
 
+import logic.HabitItem;
+import java.util.HashMap;
+import java.util.Map;
 import android.app.AlarmManager;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -8,8 +11,9 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.Editable;
-import android.text.InputType;
 import android.text.TextWatcher;
+import android.text.InputType;
+
 import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -24,26 +28,42 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.example.habitflow.R;
 import com.google.android.material.card.MaterialCardView;
-import com.google.android.material.navigation.NavigationView;
-
-import java.text.ParseException;
-import java.text.SimpleDateFormat;
-import java.util.*;
-
 import com.google.android.material.progressindicator.LinearProgressIndicator;
+import com.google.android.material.navigation.NavigationView;
 import data.AppDatabase;
 import data.Habit;
 import logic.AlarmReceiver;
-import logic.HabitItem;
 import logic.HabitManager;
+
+import java.text.ParseException;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Collections;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
     private HabitManager manager;
     private HabitAdapter adapter;
     private List<HabitItem> filteredList;
+    private String currentSearchQuery = "";
+    private String selectedCategory = "Все";
+    private boolean isSortByName = false;
+    private boolean isSortByStreak = false;
+    private boolean isShowingArchive = false;
+
+    private boolean isOnlyUncompleted = false;
+
+    private LinearLayout categoryChipsLayout;
+
     private DrawerLayout drawerLayout;
+    private ImageButton buttonOpenMenu;
     private NavigationView navigationView;
+    private Button addBtn;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -91,6 +111,7 @@ public class MainActivity extends AppCompatActivity {
             updateHeaderProgress();
             drawerLayout.openDrawer(GravityCompat.START);
         });
+
 
         navigationView.setNavigationItemSelectedListener(item -> {
             int id = item.getItemId();
@@ -271,6 +292,52 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void shareMySuccess() {
+        List<HabitItem> habits = manager.getHabits();
+        if (habits.isEmpty()) {
+            Toast.makeText(this, "Сначала добавьте хотя бы одну привычку!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        HabitItem item = habits.get(0);
+        int streak = item.getStreak();
+
+        String messageText = "Мой успех в приложении HabitFlow!\n" +
+                "Я удерживаю серию выполнения уже " + streak + " дн. в привычке \"" + item.habit.name.toUpperCase() + "\".\n" +
+                "Дисциплина решает! Присоединяйся к трекингу привычек.";
+
+        Intent sendIntent = new Intent();
+        sendIntent.setAction(Intent.ACTION_SEND);
+        sendIntent.putExtra(Intent.EXTRA_TEXT, messageText);
+        sendIntent.setType("text/plain");
+
+        Intent shareIntent = Intent.createChooser(sendIntent, "Поделиться успехом через");
+        startActivity(shareIntent);
+    }
+    private void updateHeaderProgress() {
+        View headerView = navigationView.getHeaderView(0);
+        TextView progressText = headerView.findViewById(R.id.headerProgressText);
+        ProgressBar progressBar = headerView.findViewById(R.id.headerProgressBar);
+
+        List<HabitItem> allHabits = manager.getHabits();
+        if (allHabits.isEmpty()) {
+            progressText.setText("Нет активных привычек");
+            progressBar.setProgress(0);
+            return;
+        }
+
+        int completed = 0;
+        for (HabitItem item : allHabits) {
+            if (item.isCompletedToday()) {
+                completed++;
+            }
+        }
+
+        int percent = (int) (((float) completed / allHabits.size()) * 100);
+        progressText.setText(completed + " из " + allHabits.size() + " выполнено (" + percent + "%)");
+        progressBar.setProgress(percent);
+    }
+
     private void refreshCategoryChips() {
         categoryChipsLayout.removeAllViews();
 
@@ -303,7 +370,7 @@ public class MainActivity extends AppCompatActivity {
                 if (!categories.contains(item.habit.category)) categories.add(item.habit.category);
             }
         }
-        java.util.Collections.sort(categories, String::compareToIgnoreCase);
+        Collections.sort(categories, String::compareToIgnoreCase);
         List<String> sortedCategories = new ArrayList<>();
         sortedCategories.add("Все");
         if (categories.contains("Общее")) { sortedCategories.add("Общее"); categories.remove("Общее"); }
@@ -355,13 +422,36 @@ public class MainActivity extends AppCompatActivity {
         }
 
         if (isSortByName) {
-            java.util.Collections.sort(filteredList, (h1, h2) -> h1.habit.name.compareToIgnoreCase(h2.habit.name));
+            Collections.sort(filteredList, (h1, h2) -> h1.habit.name.compareToIgnoreCase(h2.habit.name));
         } else if (isSortByStreak) {
-            java.util.Collections.sort(filteredList, (h1, h2) -> Integer.compare(h2.getStreak(), h1.getStreak()));
+            Collections.sort(filteredList, (h1, h2) -> Integer.compare(h2.getStreak(), h1.getStreak()));
         }
 
         refreshCategoryChips();
         if (adapter != null) adapter.notifyDataSetChanged();
+    }
+
+    public void saveAndRefresh() {
+        updateFilterAndSort();
+    }
+
+    private void scheduleDailyNotification() {
+        Intent intent = new Intent(this, AlarmReceiver.class);
+        PendingIntent pi = PendingIntent.getBroadcast(
+                this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+        Calendar calendar = Calendar.getInstance();
+        calendar.set(Calendar.HOUR_OF_DAY, 20);
+        calendar.set(Calendar.MINUTE, 0);
+        calendar.set(Calendar.SECOND, 0);
+
+        if (calendar.getTimeInMillis() < System.currentTimeMillis()) {
+            calendar.add(Calendar.DAY_OF_YEAR, 1);
+        }
+        if (am != null) {
+            am.setRepeating(AlarmManager.RTC_WAKEUP, calendar.getTimeInMillis(), AlarmManager.INTERVAL_DAY, pi);
+        }
     }
 
     private void showAddHabitDialog() {
@@ -545,156 +635,6 @@ public class MainActivity extends AppCompatActivity {
                 .setTitle("Внимание")
                 .setMessage("Нельзя изменять заархивированную привычку. Сначала верните её из архива.")
                 .setPositiveButton("ОК", null).show();
-    }
-
-    private void showEditDialog(int habitId) {
-        HabitItem foundItem = null;
-        for (HabitItem h : manager.getHabits()) {
-            if (h.habit.id == habitId) {
-                foundItem = h;
-                break;
-            }
-        }
-        if (foundItem == null) return;
-
-        final HabitItem item = foundItem;
-
-        AlertDialog.Builder builder = new AlertDialog.Builder(this);
-        builder.setTitle("Редактирование");
-
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(45, 20, 45, 20);
-
-        final EditText editName = new EditText(this);
-        editName.setText(item.habit.name);
-        editName.setHint("Название");
-        layout.addView(editName);
-
-        final EditText editTarget = new EditText(this);
-        editTarget.setText(String.valueOf(item.habit.targetCount));
-        editTarget.setInputType(InputType.TYPE_CLASS_NUMBER);
-        editTarget.setHint("Количество повторений в день");
-        layout.addView(editTarget);
-
-        final AutoCompleteTextView editCategory = new AutoCompleteTextView(this);
-        editCategory.setText(item.habit.category);
-        editCategory.setHint("Категория (выберите или введите новую)");
-
-        List<String> existingCategories = getExistingCategories();
-        ArrayAdapter<String> catAdapter = new ArrayAdapter<>(this,
-                android.R.layout.simple_dropdown_item_1line, existingCategories);
-        editCategory.setAdapter(catAdapter);
-
-        editCategory.setOnFocusChangeListener((v, hasFocus) -> {
-            if (hasFocus) editCategory.showDropDown();
-        });
-        editCategory.setOnClickListener(v -> editCategory.showDropDown());
-        layout.addView(editCategory);
-
-        final EditText editEndDate = new EditText(this);
-        editEndDate.setText(item.habit.endDate);
-        editEndDate.setHint("Выбрать дату окончания");
-        editEndDate.setFocusable(false);
-        editEndDate.setClickable(true);
-
-        editEndDate.setOnClickListener(v -> {
-            Calendar c = Calendar.getInstance();
-            int year = c.get(Calendar.YEAR);
-            int month = c.get(Calendar.MONTH);
-            int day = c.get(Calendar.DAY_OF_MONTH);
-
-            android.app.DatePickerDialog datePickerDialog = new android.app.DatePickerDialog(this,
-                    (view, selectedYear, selectedMonth, selectedDay) -> {
-                        String formattedDate = String.format(Locale.getDefault(), "%02d.%02d.%04d",
-                                selectedDay, selectedMonth + 1, selectedYear);
-                        editEndDate.setText(formattedDate);
-                    }, year, month, day);
-            datePickerDialog.show();
-        });
-        layout.addView(editEndDate);
-
-        final CheckBox checkNotify = new CheckBox(this);
-        checkNotify.setText("Включить напоминание");
-        checkNotify.setPadding(0, 20, 0, 10);
-        checkNotify.setChecked(item.habit.hasNotification);
-        layout.addView(checkNotify);
-
-        final Button buttonTimePicker = new Button(this);
-        String currentNotificationTime = (item.habit.notificationTime != null && !item.habit.notificationTime.isEmpty())
-                ? item.habit.notificationTime : "12:00";
-        buttonTimePicker.setText("Время напоминания: " + currentNotificationTime);
-
-        buttonTimePicker.setVisibility(item.habit.hasNotification ? View.VISIBLE : View.GONE);
-        layout.addView(buttonTimePicker);
-
-        final String[] chosenTime = {currentNotificationTime};
-
-        checkNotify.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (isChecked) {
-                buttonTimePicker.setVisibility(View.VISIBLE);
-            } else {
-                buttonTimePicker.setVisibility(View.GONE);
-            }
-        });
-
-        buttonTimePicker.setOnClickListener(v -> {
-            int hour = 12;
-            int minute = 0;
-
-            if (!chosenTime[0].isEmpty() && chosenTime[0].contains(":")) {
-                String[] parts = chosenTime[0].split(":");
-                try {
-                    hour = Integer.parseInt(parts[0]);
-                    minute = Integer.parseInt(parts[1]);
-                } catch (NumberFormatException ignored) {}
-            }
-
-            new android.app.TimePickerDialog(this, (view, hourOfDay, minuteOfHour) -> {
-                chosenTime[0] = String.format(Locale.getDefault(), "%02d:%02d", hourOfDay, minuteOfHour);
-                buttonTimePicker.setText("Время напоминания: " + chosenTime[0]);
-            }, hour, minute, true).show();
-        });
-
-        builder.setView(layout);
-
-        builder.setPositiveButton("Сохранить", (dialog, which) -> {
-            String newName = editName.getText().toString().trim();
-            String newTargetStr = editTarget.getText().toString().trim();
-            String newCategory = editCategory.getText().toString().trim();
-            String newEndDate = editEndDate.getText().toString().trim();
-            int newTarget = 1;
-
-            if (!newTargetStr.isEmpty()) {
-                try {
-                    newTarget = Integer.parseInt(newTargetStr);
-                } catch (NumberFormatException ignored) {}
-            }
-
-            item.habit.name = newName;
-            item.habit.targetCount = newTarget;
-            item.habit.category = newCategory;
-            item.habit.endDate = newEndDate;
-            item.habit.hasNotification = checkNotify.isChecked();
-            item.habit.notificationTime = item.habit.hasNotification ? chosenTime[0] : "";
-
-            cancelHabitAlarm(habitId);
-
-            if (item.habit.hasNotification) {
-                scheduleHabitAlarm(item.habit);
-            }
-
-            manager.renameHabit(habitId, newName, newTarget, newCategory, newEndDate);
-
-            new Thread(() -> {
-                AppDatabase.getInstance(MainActivity.this).habitDao().updateHabit(item.habit);
-            }).start();
-
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::saveAndRefresh, 100);
-        });
-
-        builder.setNegativeButton("Отмена", null);
-        builder.show();
     }
 
     private void showStats(int habitId) {
@@ -899,6 +839,156 @@ public class MainActivity extends AppCompatActivity {
                 .setPositiveButton("Закрыть", null).show();
     }
 
+    private void showEditDialog(int habitId) {
+        HabitItem foundItem = null;
+        for (HabitItem h : manager.getHabits()) {
+            if (h.habit.id == habitId) {
+                foundItem = h;
+                break;
+            }
+        }
+        if (foundItem == null) return;
+
+        final HabitItem item = foundItem;
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this);
+        builder.setTitle("Редактирование");
+
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(45, 20, 45, 20);
+
+        final EditText editName = new EditText(this);
+        editName.setText(item.habit.name);
+        editName.setHint("Название");
+        layout.addView(editName);
+
+        final EditText editTarget = new EditText(this);
+        editTarget.setText(String.valueOf(item.habit.targetCount));
+        editTarget.setInputType(InputType.TYPE_CLASS_NUMBER);
+        editTarget.setHint("Количество повторений в день");
+        layout.addView(editTarget);
+
+        final AutoCompleteTextView editCategory = new AutoCompleteTextView(this);
+        editCategory.setText(item.habit.category);
+        editCategory.setHint("Категория (выберите или введите новую)");
+
+        List<String> existingCategories = getExistingCategories();
+        ArrayAdapter<String> catAdapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_dropdown_item_1line, existingCategories);
+        editCategory.setAdapter(catAdapter);
+
+        editCategory.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) editCategory.showDropDown();
+        });
+        editCategory.setOnClickListener(v -> editCategory.showDropDown());
+        layout.addView(editCategory);
+
+        final EditText editEndDate = new EditText(this);
+        editEndDate.setText(item.habit.endDate);
+        editEndDate.setHint("Выбрать дату окончания");
+        editEndDate.setFocusable(false);
+        editEndDate.setClickable(true);
+
+        editEndDate.setOnClickListener(v -> {
+            Calendar c = Calendar.getInstance();
+            int year = c.get(Calendar.YEAR);
+            int month = c.get(Calendar.MONTH);
+            int day = c.get(Calendar.DAY_OF_MONTH);
+
+            android.app.DatePickerDialog datePickerDialog = new android.app.DatePickerDialog(this,
+                    (view, selectedYear, selectedMonth, selectedDay) -> {
+                        String formattedDate = String.format(Locale.getDefault(), "%02d.%02d.%04d",
+                                selectedDay, selectedMonth + 1, selectedYear);
+                        editEndDate.setText(formattedDate);
+                    }, year, month, day);
+            datePickerDialog.show();
+        });
+        layout.addView(editEndDate);
+
+        final CheckBox checkNotify = new CheckBox(this);
+        checkNotify.setText("Включить напоминание");
+        checkNotify.setPadding(0, 20, 0, 10);
+        checkNotify.setChecked(item.habit.hasNotification);
+        layout.addView(checkNotify);
+
+        final Button buttonTimePicker = new Button(this);
+        String currentNotificationTime = (item.habit.notificationTime != null && !item.habit.notificationTime.isEmpty())
+                ? item.habit.notificationTime : "12:00";
+        buttonTimePicker.setText("Время напоминания: " + currentNotificationTime);
+
+        buttonTimePicker.setVisibility(item.habit.hasNotification ? View.VISIBLE : View.GONE);
+        layout.addView(buttonTimePicker);
+
+        final String[] chosenTime = {currentNotificationTime};
+
+        checkNotify.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isChecked) {
+                buttonTimePicker.setVisibility(View.VISIBLE);
+            } else {
+                buttonTimePicker.setVisibility(View.GONE);
+            }
+        });
+
+        buttonTimePicker.setOnClickListener(v -> {
+            int hour = 12;
+            int minute = 0;
+
+            if (!chosenTime[0].isEmpty() && chosenTime[0].contains(":")) {
+                String[] parts = chosenTime[0].split(":");
+                try {
+                    hour = Integer.parseInt(parts[0]);
+                    minute = Integer.parseInt(parts[1]);
+                } catch (NumberFormatException ignored) {}
+            }
+
+            new android.app.TimePickerDialog(this, (view, hourOfDay, minuteOfHour) -> {
+                chosenTime[0] = String.format(Locale.getDefault(), "%02d:%02d", hourOfDay, minuteOfHour);
+                buttonTimePicker.setText("Время напоминания: " + chosenTime[0]);
+            }, hour, minute, true).show();
+        });
+
+        builder.setView(layout);
+
+        builder.setPositiveButton("Сохранить", (dialog, which) -> {
+            String newName = editName.getText().toString().trim();
+            String newTargetStr = editTarget.getText().toString().trim();
+            String newCategory = editCategory.getText().toString().trim();
+            String newEndDate = editEndDate.getText().toString().trim();
+            int newTarget = 1;
+
+            if (!newTargetStr.isEmpty()) {
+                try {
+                    newTarget = Integer.parseInt(newTargetStr);
+                } catch (NumberFormatException ignored) {}
+            }
+
+            item.habit.name = newName;
+            item.habit.targetCount = newTarget;
+            item.habit.category = newCategory;
+            item.habit.endDate = newEndDate;
+            item.habit.hasNotification = checkNotify.isChecked();
+            item.habit.notificationTime = item.habit.hasNotification ? chosenTime[0] : "";
+
+            cancelHabitAlarm(habitId);
+
+            if (item.habit.hasNotification) {
+                scheduleHabitAlarm(item.habit);
+            }
+
+            manager.renameHabit(habitId, newName, newTarget, newCategory, newEndDate);
+
+            new Thread(() -> {
+                AppDatabase.getInstance(MainActivity.this).habitDao().updateHabit(item.habit);
+            }).start();
+
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::saveAndRefresh, 100);
+        });
+
+        builder.setNegativeButton("Отмена", null);
+        builder.show();
+    }
+
     private void showAchievementsDialog() {
         List<Achievement> achievements = new ArrayList<>();
         int maxStreak = 0;
@@ -1004,7 +1094,7 @@ public class MainActivity extends AppCompatActivity {
             rootLayout.addView(card);
         }
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+       AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("НАГРАДЫ И ДОСТИЖЕНИЯ")
                 .setView(scrollView)
                 .setPositiveButton("Отлично", null)
@@ -1017,6 +1107,59 @@ public class MainActivity extends AppCompatActivity {
         });
 
         dialog.show();
+    }
+
+    private void updateCategoryChart() {
+        CategoryPieChartView pieChart = findViewById(R.id.categoryPieChart);
+        LinearLayout layoutLegend = findViewById(R.id.layoutChartLegend);
+
+        if (pieChart == null || layoutLegend == null) return;
+
+        layoutLegend.removeAllViews();
+
+        Map<String, Integer> categoryMap = new HashMap<>();
+
+        if (manager != null && manager.getHabits() != null) {
+            for (HabitItem item : manager.getHabits()) {
+                if (item.habit != null && !item.habit.isArchived) {
+                    String category = item.habit.category;
+                    if (category == null || category.trim().isEmpty()) {
+                        category = "Общее";
+                    }
+
+                    int count = categoryMap.containsKey(category) ? categoryMap.get(category) : 0;
+                    categoryMap.put(category, count + 1);
+                }
+            }
+        }
+
+        pieChart.setData(categoryMap);
+
+        final String[] hexColors = {"#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6", "#06B6D4"};
+        int colorIndex = 0;
+
+        for (Map.Entry<String, Integer> entry : categoryMap.entrySet()) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setPadding(0, 4, 0, 4);
+
+            View colorMarker = new View(this);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(24, 24);
+            params.setMargins(0, 0, 16, 0);
+            colorMarker.setLayoutParams(params);
+            colorMarker.setBackgroundColor(Color.parseColor(hexColors[colorIndex % hexColors.length]));
+            row.addView(colorMarker);
+
+            TextView textLegend = new TextView(this);
+            textLegend.setText(entry.getKey() + ": " + entry.getValue());
+            textLegend.setTextColor(Color.parseColor("#475569"));
+            textLegend.setTextSize(14f);
+            row.addView(textLegend);
+
+            layoutLegend.addView(row);
+            colorIndex++;
+        }
     }
 
     private void showHabitSelectionForStats() {
@@ -1277,125 +1420,6 @@ public class MainActivity extends AppCompatActivity {
         return scrollView;
     }
 
-    private void updateCategoryChart() {
-        CategoryPieChartView pieChart = findViewById(R.id.categoryPieChart);
-        LinearLayout layoutLegend = findViewById(R.id.layoutChartLegend);
-
-        if (pieChart == null || layoutLegend == null) return;
-
-        layoutLegend.removeAllViews();
-
-        Map<String, Integer> categoryMap = new HashMap<>();
-
-        if (manager != null && manager.getHabits() != null) {
-            for (HabitItem item : manager.getHabits()) {
-                if (item.habit != null && !item.habit.isArchived) {
-                    String category = item.habit.category;
-                    if (category == null || category.trim().isEmpty()) {
-                        category = "Общее";
-                    }
-
-                    int count = categoryMap.containsKey(category) ? categoryMap.get(category) : 0;
-                    categoryMap.put(category, count + 1);
-                }
-            }
-        }
-
-        pieChart.setData(categoryMap);
-
-        final String[] hexColors = {"#3B82F6", "#10B981", "#F59E0B", "#EC4899", "#8B5CF6", "#06B6D4"};
-        int colorIndex = 0;
-
-        for (Map.Entry<String, Integer> entry : categoryMap.entrySet()) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.setPadding(0, 4, 0, 4);
-
-            View colorMarker = new View(this);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(24, 24);
-            params.setMargins(0, 0, 16, 0);
-            colorMarker.setLayoutParams(params);
-            colorMarker.setBackgroundColor(Color.parseColor(hexColors[colorIndex % hexColors.length]));
-            row.addView(colorMarker);
-
-            TextView textLegend = new TextView(this);
-            textLegend.setText(entry.getKey() + ": " + entry.getValue());
-            textLegend.setTextColor(Color.parseColor("#475569"));
-            textLegend.setTextSize(14f);
-            row.addView(textLegend);
-
-            layoutLegend.addView(row);
-            colorIndex++;
-        }
-    }
-
-    private void updateHeaderProgress() {
-        View headerView = navigationView.getHeaderView(0);
-        TextView progressText = headerView.findViewById(R.id.headerProgressText);
-        ProgressBar progressBar = headerView.findViewById(R.id.headerProgressBar);
-
-        List<HabitItem> allHabits = manager.getHabits();
-        if (allHabits.isEmpty()) {
-            progressText.setText("Нет активных привычек");
-            progressBar.setProgress(0);
-            return;
-        }
-
-        int completed = 0;
-        for (HabitItem item : allHabits) {
-            if (item.isCompletedToday()) {
-                completed++;
-            }
-        }
-
-        int percent = (int) (((float) completed / allHabits.size()) * 100);
-        progressText.setText(completed + " из " + allHabits.size() + " выполнено (" + percent + "%)");
-        progressBar.setProgress(percent);
-    }
-
-    private void shareMySuccess() {
-        List<HabitItem> habits = manager.getHabits();
-        if (habits.isEmpty()) {
-            Toast.makeText(this, "Сначала добавьте хотя бы одну привычку!", Toast.LENGTH_SHORT).show();
-            return;
-        }
-
-        HabitItem item = habits.get(0);
-        int streak = item.getStreak();
-
-        String messageText = "Мой успех в приложении HabitFlow!\n" +
-                "Я удерживаю серию выполнения уже " + streak + " дн. в привычке \"" + item.habit.name.toUpperCase() + "\".\n" +
-                "Дисциплина решает! Присоединяйся к трекингу привычек.";
-
-        Intent sendIntent = new Intent();
-        sendIntent.setAction(Intent.ACTION_SEND);
-        sendIntent.putExtra(Intent.EXTRA_TEXT, messageText);
-        sendIntent.setType("text/plain");
-
-        Intent shareIntent = Intent.createChooser(sendIntent, "Поделиться успехом через");
-        startActivity(shareIntent);
-    }
-
-    private void scheduleDailyNotification() {
-        Intent intent = new Intent(this, AlarmReceiver.class);
-        PendingIntent pi = PendingIntent.getBroadcast(
-                this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-
-        AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-        Calendar calendar = Calendar.getInstance();
-        calendar.set(Calendar.HOUR_OF_DAY, 20);
-        calendar.set(Calendar.MINUTE, 0);
-        calendar.set(Calendar.SECOND, 0);
-
-        if (calendar.getTimeInMillis() < System.currentTimeMillis()) {
-            calendar.add(Calendar.DAY_OF_YEAR, 1);
-        }
-        if (am != null) {
-            am.setRepeating(AlarmManager.RTC_WAKEUP, calendar.getTimeInMillis(), AlarmManager.INTERVAL_DAY, pi);
-        }
-    }
-
     private void scheduleHabitAlarm(Habit habit) {
         if (!habit.hasNotification || habit.notificationTime == null || habit.notificationTime.isEmpty()) return;
 
@@ -1431,6 +1455,14 @@ public class MainActivity extends AppCompatActivity {
                 alarmManager.setExact(AlarmManager.RTC_WAKEUP, calendar.getTimeInMillis(), pendingIntent);
             }
         }
+    }
+
+    public void logout() {
+        getSharedPreferences("HabitPrefs", MODE_PRIVATE).edit().clear().apply();
+        Intent intent = new Intent(this, LoginActivity.class);
+        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(intent);
+        finish();
     }
 
     private void cancelHabitAlarm(int habitId) {
@@ -1471,35 +1503,6 @@ public class MainActivity extends AppCompatActivity {
         return categories;
     }
 
-    private List<String> getExistingCategories() {
-        List<String> categories = new ArrayList<>();
-        if (manager != null && manager.getHabits() != null) {
-            for (HabitItem item : manager.getHabits()) {
-                if (item.habit != null && item.habit.category != null) {
-                    String cat = item.habit.category.trim();
-                    if (!cat.isEmpty() && !categories.contains(cat)) {
-                        categories.add(cat);
-                    }
-                }
-            }
-        }
-        if (categories.isEmpty()) {
-            categories.add("Спорт");
-            categories.add("Учеба");
-            categories.add("Здоровье");
-            categories.add("Общее");
-        }
-        return categories;
-    }
-
-    public void logout() {
-        getSharedPreferences("HabitPrefs", MODE_PRIVATE).edit().clear().apply();
-        Intent intent = new Intent(this, LoginActivity.class);
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-        startActivity(intent);
-        finish();
-    }
-
     private static class Achievement {
         String title;
         String desc;
@@ -1512,10 +1515,5 @@ public class MainActivity extends AppCompatActivity {
             this.currentProgress = currentProgress;
             this.maxTarget = maxTarget;
         }
-    }
-
-
-    public void saveAndRefresh() {
-        updateFilterAndSort();
     }
 }
